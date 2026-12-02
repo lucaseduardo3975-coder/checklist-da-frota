@@ -1,0 +1,14 @@
+project_id = "checklist-da-frota"
+[functions.driver-login]
+verify_jwt = false
+[functions.manage-driver]
+verify_jwt = false
+
+[functions.delete-vehicle]
+verify_jwt = false
+
+[functions.push-subscription]
+verify_jwt = false
+
+[functions.daily-checklist-reminder]
+verify_jwt = false

@@ -1,0 +1,15 @@
+{
+  "name": "checklist-frota-notebook",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.13.0" },
+  "scripts": {
+    "start": "node server.mjs",
+    "configure": "node configure.mjs",
+    "backup": "node backup.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": { "pg": "8.23.1", "web-push": "3.6.7" },
+  "devDependencies": { "@electric-sql/pglite": "0.5.8" }
+}

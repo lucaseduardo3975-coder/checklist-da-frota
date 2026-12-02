@@ -1,0 +1,18 @@
+-- Import only if upgrading the earlier Checklist project. Original records stay intact.
+do $$begin
+if to_regclass('public.profiles') is not null and to_regclass('public.vehicles') is not null then
+ insert into frota.administradores(id,nome,ativo) select id,name,active from public.profiles where role='admin' on conflict(id) do nothing;
+ insert into frota.motoristas(id,nome,ativo) select id,name,active from public.profiles where role='driver' on conflict(id) do nothing;
+ insert into frota.categorias(id,nome,ordem) select id,name,sort_order from public.categories on conflict(id) do nothing;
+ insert into frota.perguntas(id,categoria_id,texto,ativo) select id,category_id,text,active from public.questions where category_id is not null on conflict(id) do nothing;
+ insert into frota.modelos_checklist(id,nome,ativo) select id,replace(name,'Caminhao','Caminhão'),active from public.checklist_models on conflict(id) do nothing;
+ insert into frota.modelo_perguntas(modelo_id,pergunta_id,ordem) select model_id,question_id,sort_order from public.model_questions where question_id in(select id from frota.perguntas) on conflict do nothing;
+ insert into frota.modelo_versoes(modelo_id,perguntas) select m.id,jsonb_agg(jsonb_build_object('id',p.id,'texto',p.texto,'categoria',c.nome,'categoria_id',c.id,'ordem',mp.ordem) order by mp.ordem) from frota.modelos_checklist m join frota.modelo_perguntas mp on mp.modelo_id=m.id join frota.perguntas p on p.id=mp.pergunta_id join frota.categorias c on c.id=p.categoria_id group by m.id;
+ insert into frota.veiculos(id,tag,placa,tipo,marca,modelo,modelo_checklist_id,ativo) select id,tag,coalesce(plate,''),case type when 'Caminhao' then 'Caminhão' when 'Maquina' then 'Máquina' else type end,brand,model,checklist_model_id,active from public.vehicles on conflict(id) do nothing;
+ insert into frota.checklists(id,veiculo_id,motorista_id,modelo_versao_id,data,realizado_em,recebido_em,motorista_nome,veiculo_nome,tipo,tem_nc)
+ select c.id,c.vehicle_id,c.driver_id,mv.id,c.checklist_date,c.completed_at,c.synced_at,d.nome,v.tag||' – '||v.marca||' '||v.modelo,v.tipo,exists(select 1 from public.checklist_answers a where a.checklist_id=c.id and a.answer='NC') from public.checklists c join frota.veiculos v on v.id=c.vehicle_id join frota.motoristas d on d.id=c.driver_id join lateral(select id from frota.modelo_versoes where modelo_id=v.modelo_checklist_id order by created_at desc limit 1) mv on true on conflict(id) do nothing;
+ insert into frota.checklist_respostas(id,checklist_id,pergunta_id,pergunta_texto,categoria_nome,ordem,resposta,observacao) select a.id,a.checklist_id,a.question_id,a.question_text_snapshot,coalesce(a.category_name_snapshot,'Geral'),row_number() over(partition by a.checklist_id order by a.created_at,a.id),case a.answer when 'C' then 'conforme' when 'NC' then 'nao_conforme' else 'nao_aplica' end,coalesce(a.observation,'') from public.checklist_answers a where a.checklist_id in(select id from frota.checklists) and a.question_id in(select id from frota.perguntas) on conflict(id) do nothing;
+ insert into frota.nao_conformidades(id,resposta_id,checklist_id,status,nota) select n.id,n.answer_id,n.checklist_id,case n.status when 'checking' then 'em_verificacao' when 'resolved' then 'resolvida' when 'cancelled' then 'resolvida' else 'pendente' end,coalesce(n.admin_note,'') from public.nonconformities n where n.answer_id in(select id from frota.checklist_respostas) on conflict(id) do nothing;
+end if;
+end $$;
+insert into frota.modelos_checklist(nome) select 'Checklist '||t from unnest(array['Caminhão','Carreta','Munck','Caminhonete','Máquina']) t where not exists(select 1 from frota.modelos_checklist m where m.nome='Checklist '||t);

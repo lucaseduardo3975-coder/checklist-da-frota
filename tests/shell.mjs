@@ -1,0 +1,23 @@
+import fs from 'node:fs';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+const origin='https://frota.example',listeners={},entries=new Map();
+let online=true;
+const normalize=value=>new URL(typeof value==='string'?value:value.url,origin).href;
+const fetch=async value=>{if(!online)throw new Error('offline');return new Response(normalize(value),{headers:{'content-type':normalize(value).endsWith('.js')?'text/javascript':'text/html'}})};
+const cache={add:async value=>entries.set(normalize(value),await fetch(value)),addAll:async values=>Promise.all(values.map(v=>cache.add(v))),put:async(k,v)=>entries.set(normalize(k),v),match:async k=>entries.get(normalize(k))};
+const caches={open:async()=>cache,match:cache.match,keys:async()=>[],delete:async()=>true};
+vm.runInNewContext(fs.readFileSync('public/sw.js','utf8'),{URL,fetch,caches,self:{location:{origin},addEventListener:(name,callback)=>listeners[name]=callback,skipWaiting:async()=>{},clients:{claim:async()=>{},matchAll:async()=>[]}}});
+let pending;
+listeners.install({waitUntil:p=>pending=p});await pending;
+assert.ok(entries.has(origin+'/'));
+listeners.message({data:{type:'CACHE_ASSETS',urls:[origin+'/assets/app.js','https://elsewhere.example/secret.js',origin+'/api/private.js']},waitUntil:p=>pending=p});await pending;
+assert.ok(entries.has(origin+'/assets/app.js'));assert.ok(!entries.has(origin+'/api/private.js'));assert.ok(!entries.has('https://elsewhere.example/secret.js'));
+online=false;
+let response;
+listeners.fetch({request:{url:origin+'/?mobile=1',method:'GET',mode:'navigate',headers:new Headers()},respondWith:p=>response=p});
+assert.equal((await response).status,200);
+listeners.fetch({request:{url:origin+'/assets/app.js',method:'GET',mode:'cors',headers:new Headers()},respondWith:p=>response=p});
+assert.equal((await response).status,200);
+for(const url of [origin+'/api/checklists','https://project.supabase.co/rest/v1/checklists']){let handled=false;listeners.fetch({request:{url,method:'GET',mode:'cors',headers:new Headers()},respondWith:()=>handled=true});assert.equal(handled,false);}
+console.log('PASS: service worker caches first-load assets, opens shell and JavaScript offline, and excludes APIs/cross-origin requests.');
